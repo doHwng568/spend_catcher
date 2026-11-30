@@ -59,6 +59,7 @@ fun PackageSettingsScreen(
     logAllApps: Boolean,
     categories: List<String>,
     syncConfig: SyncConfig,
+    onOpenOnboarding: () -> Unit,
     onSaveSyncConfig: (String, String) -> Unit,
     onSyncNow: () -> Unit,
     onToggleLogAll: (Boolean) -> Unit,
@@ -93,6 +94,15 @@ fun PackageSettingsScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            OutlinedButton(
+                onClick = onOpenOnboarding,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Kiểm tra quyền & Hướng dẫn chạy nền")
+            }
+        }
+
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(

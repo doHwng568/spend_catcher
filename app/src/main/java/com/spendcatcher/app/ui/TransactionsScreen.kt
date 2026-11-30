@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -59,6 +60,7 @@ import com.spendcatcher.app.data.db.TransactionEntity
 import com.spendcatcher.app.data.db.TransactionStatus
 import com.spendcatcher.app.notify.TxNotificationHelper
 import com.spendcatcher.app.parser.TransactionType
+import com.spendcatcher.app.service.SpendNotificationListenerService
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -77,6 +79,7 @@ private enum class TxFilter(val label: String) {
 fun TransactionsScreen(
     transactions: List<TransactionEntity>,
     permissionGranted: Boolean,
+    serviceConnected: Boolean,
     onDeleteOne: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -111,7 +114,54 @@ fun TransactionsScreen(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        if (!permissionGranted) {
+        if (permissionGranted && serviceConnected) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.CheckCircle,
+                    contentDescription = null,
+                    tint = Color(0xFF047857),
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Đang lắng nghe biến động số dư",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color(0xFF047857)
+                )
+            }
+        } else if (permissionGranted) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF3C7))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Đã cấp quyền, dịch vụ đang chờ kết nối",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF92400E),
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = {
+                        SpendNotificationListenerService.requestRebindIfPermitted(context)
+                        Toast.makeText(context, "Đang kết nối lại...", Toast.LENGTH_SHORT).show()
+                    }) {
+                        Text("Kết nối lại")
+                    }
+                }
+            }
+        } else {
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -125,7 +175,7 @@ fun TransactionsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Chưa bật quyền đọc thông báo",
+                        text = "Đã mất quyền đọc thông báo",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.weight(1f)

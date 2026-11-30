@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -20,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +38,7 @@ import com.spendcatcher.app.SpendCatcherApp
 import com.spendcatcher.app.data.db.TransactionStatus
 import com.spendcatcher.app.data.prefs.CategoryStore
 import com.spendcatcher.app.data.prefs.PackageFilterStore
+import com.spendcatcher.app.notify.TxNotificationHelper
 import com.spendcatcher.app.service.SpendNotificationListenerService
 import com.spendcatcher.app.sync.SyncScheduler
 import com.spendcatcher.app.ui.theme.SpendCatcherTheme
@@ -60,6 +63,10 @@ private fun SpendCatcherRoot() {
     val app = context.applicationContext as SpendCatcherApp
     val scope = rememberCoroutineScope()
 
+    val onboardingDone by app.onboardingStore.onboardingDone
+        .collectAsStateWithLifecycle(initialValue = true)
+    var forceOnboarding by remember { mutableStateOf(false) }
+
     val transactions by app.database.transactionDao()
         .observeAll()
         .collectAsStateWithLifecycle(initialValue = emptyList())
@@ -77,9 +84,10 @@ private fun SpendCatcherRoot() {
     val serviceConnected by SpendNotificationListenerService.isConnected
         .collectAsStateWithLifecycle()
 
-    val pendingCount = remember(transactions) {
-        transactions.count { it.status == TransactionStatus.PENDING_CATEGORY }
+    val pendingList = remember(transactions) {
+        transactions.filter { it.status == TransactionStatus.PENDING_CATEGORY }
     }
+    val pendingCount = pendingList.size
 
     var permissionGranted by remember {
         mutableStateOf(SpendNotificationListenerService.isPermissionGranted(context))
@@ -96,6 +104,33 @@ private fun SpendCatcherRoot() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    // Nhắc nhẹ nhàng nếu có giao dịch chờ phân loại quá 2 giờ (tối đa 1 lần mỗi 4 giờ)
+    LaunchedEffect(pendingCount) {
+        if (pendingCount > 0) {
+            val now = System.currentTimeMillis()
+            val hasOldPending = pendingList.any { now - it.createdAt > 2 * 3600_000L }
+            if (hasOldPending) {
+                val lastReminded = app.onboardingStore.getLastReminderAt()
+                if (now - lastReminded > 4 * 3600_000L) {
+                    TxNotificationHelper.showPendingReminder(context, pendingCount)
+                    app.onboardingStore.setLastReminderAt(now)
+                }
+            }
+        }
+    }
+
+    if (!onboardingDone || forceOnboarding) {
+        OnboardingScreen(
+            onFinish = {
+                scope.launch {
+                    app.onboardingStore.setOnboardingDone(true)
+                    forceOnboarding = false
+                }
+            }
+        )
+        return
+    }
+
     var currentTab by remember { mutableIntStateOf(0) }
 
     Scaffold(
@@ -105,7 +140,8 @@ private fun SpendCatcherRoot() {
                     Text(
                         when (currentTab) {
                             0 -> "SpendCatcher • Giao dịch"
-                            1 -> "Nhật ký thông báo thô"
+                            1 -> "Thống kê tháng"
+                            2 -> "Nhật ký thông báo thô"
                             else -> "Cài đặt"
                         }
                     )
@@ -133,12 +169,18 @@ private fun SpendCatcherRoot() {
                 NavigationBarItem(
                     selected = currentTab == 1,
                     onClick = { currentTab = 1 },
-                    icon = { Icon(Icons.AutoMirrored.Outlined.ReceiptLong, contentDescription = null) },
-                    label = { Text("Nhật ký thô") }
+                    icon = { Icon(Icons.Outlined.BarChart, contentDescription = null) },
+                    label = { Text("Thống kê") }
                 )
                 NavigationBarItem(
                     selected = currentTab == 2,
                     onClick = { currentTab = 2 },
+                    icon = { Icon(Icons.AutoMirrored.Outlined.ReceiptLong, contentDescription = null) },
+                    label = { Text("Nhật ký thô") }
+                )
+                NavigationBarItem(
+                    selected = currentTab == 3,
+                    onClick = { currentTab = 3 },
                     icon = { Icon(Icons.Outlined.Tune, contentDescription = null) },
                     label = { Text("Cài đặt") }
                 )
@@ -149,12 +191,17 @@ private fun SpendCatcherRoot() {
             0 -> TransactionsScreen(
                 transactions = transactions,
                 permissionGranted = permissionGranted,
+                serviceConnected = serviceConnected,
                 onDeleteOne = { id ->
                     scope.launch { app.database.transactionDao().deleteById(id) }
                 },
                 modifier = Modifier.padding(innerPadding)
             )
-            1 -> RawLogScreen(
+            1 -> StatsScreen(
+                transactions = transactions,
+                modifier = Modifier.padding(innerPadding)
+            )
+            2 -> RawLogScreen(
                 logs = logs,
                 permissionGranted = permissionGranted,
                 serviceConnected = serviceConnected,
@@ -166,11 +213,12 @@ private fun SpendCatcherRoot() {
                 },
                 modifier = Modifier.padding(innerPadding)
             )
-            2 -> PackageSettingsScreen(
+            3 -> PackageSettingsScreen(
                 trackedPackages = trackedPackages,
                 logAllApps = logAllApps,
                 categories = categories,
                 syncConfig = syncConfig,
+                onOpenOnboarding = { forceOnboarding = true },
                 onSaveSyncConfig = { url, token ->
                     app.syncConfigStore.saveConfig(url, token)
                 },
