@@ -9,6 +9,8 @@
 .cxx
 *.jks
 *.keystore
+keystore.properties
+*.apk
 
 # Local personal notes and raw sample logs
 account.md
