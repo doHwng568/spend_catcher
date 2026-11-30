@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">SpendCatcher</string>
+    <string name="notification_listener_label">SpendCatcher - Đọc thông báo biến động</string>
+</resources>
