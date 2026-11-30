@@ -1,14 +1,14 @@
 /**
  * SpendCatcher - Google Apps Script Web App
- * Nhận dữ liệu JSON từ app Android và ghi/cập nhật vào Google Sheet.
+ * Nhận dữ liệu JSON từ app Android và tự động ghi vào tab theo từng tháng (vd: 2026-11).
+ * Khi sang tháng mới, script tự động tạo tab mới kèm hàng tiêu đề.
  *
- * HƯỚNG DẪN NHANH:
- * 1. Đổi giá trị SECRET_TOKEN bên dưới thành một chuỗi bí mật của riêng bạn.
- * 2. Lưu lại (Ctrl+S), bấm Deploy -> New deployment -> Web app.
- * 3. Execute as: Me | Who has access: Anyone -> Deploy và copy Web App URL.
+ * HƯỚNG DẪN CẬP NHẬT:
+ * 1. Giữ nguyên SECRET_TOKEN của bạn bên dưới.
+ * 2. Lưu (Ctrl+S) -> Deploy -> Manage deployments -> bấm biểu tượng bút chì (Edit)
+ *    -> Version: chọn "New version" -> bấm Deploy (URL cũ vẫn giữ nguyên).
  */
 const SECRET_TOKEN = "DOI_TOKEN_BI_MAT_CUA_BAN_O_DAY";
-const SHEET_NAME = "GiaoDich";
 
 const HEADERS = [
   "ID giao dịch",
@@ -21,6 +21,19 @@ const HEADERS = [
   "Ghi chú",
   "Nội dung gốc"
 ];
+
+function resolveMonthlySheetName(dateTimeStr, ss) {
+  // Định dạng từ app: "dd/MM/yyyy HH:mm:ss" -> trích xuất thành "yyyy-MM"
+  if (dateTimeStr) {
+    const match = String(dateTimeStr).match(/(\d{2})\/(\d{2})\/(\d{4})/);
+    if (match) {
+      const month = match[2];
+      const year = match[3];
+      return year + "-" + month;
+    }
+  }
+  return Utilities.formatDate(new Date(), ss.getSpreadsheetTimeZone(), "yyyy-MM");
+}
 
 function doPost(e) {
   const lock = LockService.getScriptLock();
@@ -37,9 +50,10 @@ function doPost(e) {
     }
 
     const ss = SpreadsheetApp.getActiveSpreadsheet();
-    let sheet = ss.getSheetByName(SHEET_NAME);
+    const sheetName = resolveMonthlySheetName(body.dateTime, ss);
+    let sheet = ss.getSheetByName(sheetName);
     if (!sheet) {
-      sheet = ss.insertSheet(SHEET_NAME);
+      sheet = ss.insertSheet(sheetName);
     }
 
     if (sheet.getLastRow() === 0) {
@@ -68,13 +82,13 @@ function doPost(e) {
       for (let i = 0; i < ids.length; i++) {
         if (String(ids[i][0]) === String(body.id)) {
           sheet.getRange(i + 2, 1, 1, rowValues.length).setValues([rowValues]);
-          return jsonResponse({ ok: true, action: "updated", id: body.id });
+          return jsonResponse({ ok: true, action: "updated", sheet: sheetName, id: body.id });
         }
       }
     }
 
     sheet.appendRow(rowValues);
-    return jsonResponse({ ok: true, action: "inserted", id: body.id });
+    return jsonResponse({ ok: true, action: "inserted", sheet: sheetName, id: body.id });
   } catch (err) {
     return jsonResponse({ ok: false, error: String(err) });
   } finally {
