@@ -1,11 +1,15 @@
 package com.spendcatcher.app.ui
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,8 +28,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -50,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.spendcatcher.app.data.db.TransactionEntity
 import com.spendcatcher.app.data.db.TransactionStatus
+import com.spendcatcher.app.notify.TxNotificationHelper
 import com.spendcatcher.app.parser.TransactionType
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
@@ -58,6 +65,7 @@ import java.util.Locale
 
 private enum class TxFilter(val label: String) {
     ALL("Tất cả"),
+    PENDING("Chờ phân loại"),
     TPBANK("TPBank"),
     TECHCOMBANK("Techcombank"),
     MOMO("MoMo"),
@@ -73,12 +81,26 @@ fun TransactionsScreen(
 ) {
     val context = LocalContext.current
     var selectedFilter by remember { mutableStateOf(TxFilter.ALL) }
-    var detailItem by remember { mutableStateOf<TransactionEntity?>(null) }
+    var unparsedDetail by remember { mutableStateOf<TransactionEntity?>(null) }
+    var postNotiGranted by remember {
+        mutableStateOf(TxNotificationHelper.hasPostNotificationPermission(context))
+    }
+
+    val requestPostNotiLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        postNotiGranted = granted
+    }
+
+    val pendingList = remember(transactions) {
+        transactions.filter { it.status == TransactionStatus.PENDING_CATEGORY }
+    }
 
     val filtered = remember(transactions, selectedFilter) {
         transactions.filter { tx ->
             when (selectedFilter) {
                 TxFilter.ALL -> true
+                TxFilter.PENDING -> tx.status == TransactionStatus.PENDING_CATEGORY
                 TxFilter.TPBANK -> tx.source == "TPBank"
                 TxFilter.TECHCOMBANK -> tx.source == "Techcombank"
                 TxFilter.MOMO -> tx.source == "MoMo"
@@ -92,7 +114,7 @@ fun TransactionsScreen(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
             ) {
                 Row(
@@ -116,6 +138,71 @@ fun TransactionsScreen(
             }
         }
 
+        if (!postNotiGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF3C7))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Cần quyền hiển thị thông báo để nhắc nhập nhanh",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF92400E),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(onClick = {
+                        requestPostNotiLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }) {
+                        Text("Cấp quyền")
+                    }
+                }
+            }
+        }
+
+        if (pendingList.isNotEmpty() && selectedFilter != TxFilter.PENDING) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .clickable { selectedFilter = TxFilter.PENDING },
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.EditNote,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Chờ phân loại",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Badge {
+                        Text("${pendingList.size}")
+                    }
+                }
+            }
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -124,10 +211,15 @@ fun TransactionsScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             TxFilter.entries.forEach { filter ->
+                val label = if (filter == TxFilter.PENDING && pendingList.isNotEmpty()) {
+                    "${filter.label} (${pendingList.size})"
+                } else {
+                    filter.label
+                }
                 FilterChip(
                     selected = selectedFilter == filter,
                     onClick = { selectedFilter = filter },
-                    label = { Text(filter.label) }
+                    label = { Text(label) }
                 )
             }
         }
@@ -148,12 +240,16 @@ fun TransactionsScreen(
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = "Chưa có giao dịch nào",
+                    text = if (selectedFilter == TxFilter.PENDING) {
+                        "Không có giao dịch chờ phân loại"
+                    } else {
+                        "Chưa có giao dịch nào"
+                    },
                     style = MaterialTheme.typography.titleMedium
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Khi có biến động số dư từ TPBank, Techcombank hoặc MoMo, giao dịch sẽ tự động được tách và lưu tại đây.",
+                    text = "Khi có biến động số dư từ TPBank, Techcombank hoặc MoMo, app sẽ bắn thông báo nhắc bạn phân loại 1 chạm.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -167,42 +263,29 @@ fun TransactionsScreen(
                 items(filtered, key = { it.id }) { tx ->
                     TransactionCard(
                         tx = tx,
-                        onClick = { detailItem = tx }
+                        onClick = {
+                            if (tx.status == TransactionStatus.UNPARSED) {
+                                unparsedDetail = tx
+                            } else {
+                                context.startActivity(QuickEntryActivity.createIntent(context, tx.id))
+                            }
+                        }
                     )
                 }
             }
         }
     }
 
-    detailItem?.let { tx ->
+    unparsedDetail?.let { tx ->
         AlertDialog(
-            onDismissRequest = { detailItem = null },
-            title = {
-                Text(
-                    if (tx.status == TransactionStatus.UNPARSED) {
-                        "${tx.source} • Chưa parse được"
-                    } else {
-                        "${tx.source} • ${tx.type.displayVi} ${formatVnd(tx.amount)}"
-                    }
-                )
-            },
+            onDismissRequest = { unparsedDetail = null },
+            title = { Text("${tx.source} • Chưa parse được") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = "Thời gian: ${formatTxTime(tx.transactionTime)}",
                         style = MaterialTheme.typography.labelMedium
                     )
-                    tx.balanceAfter?.let { bal ->
-                        Text(
-                            text = "Số dư sau GD: ${formatVnd(bal)}",
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                    }
-                    Text(
-                        text = "Trạng thái: ${tx.status.displayVi}",
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = tx.rawContent,
                         style = MaterialTheme.typography.bodySmall,
@@ -215,7 +298,7 @@ fun TransactionsScreen(
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clipboard.setPrimaryClip(ClipData.newPlainText("SpendCatcher Tx", tx.rawContent))
                     Toast.makeText(context, "Đã copy nội dung", Toast.LENGTH_SHORT).show()
-                    detailItem = null
+                    unparsedDetail = null
                 }) {
                     Text("Copy")
                 }
@@ -223,7 +306,7 @@ fun TransactionsScreen(
             dismissButton = {
                 TextButton(onClick = {
                     onDeleteOne(tx.id)
-                    detailItem = null
+                    unparsedDetail = null
                 }) {
                     Text("Xóa")
                 }
@@ -238,6 +321,7 @@ private fun TransactionCard(
     onClick: () -> Unit
 ) {
     val isUnparsed = tx.status == TransactionStatus.UNPARSED
+    val isPending = tx.status == TransactionStatus.PENDING_CATEGORY
     val amountColor = when {
         isUnparsed -> Color(0xFFB45309)
         tx.type == TransactionType.INCOME -> Color(0xFF047857)
@@ -266,13 +350,33 @@ private fun TransactionCard(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = formatTxTime(tx.transactionTime),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
+                Spacer(modifier = Modifier.width(6.dp))
+                if (!tx.category.isNullOrBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = MaterialTheme.shapes.small
+                    ) {
+                        Text(
+                            text = tx.category,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                } else if (isPending) {
+                    Surface(
+                        color = Color(0xFFFEF3C7),
+                        shape = MaterialTheme.shapes.small
+                    ) {
+                        Text(
+                            text = "Chờ phân loại",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF92400E),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.weight(1f))
                 if (isUnparsed) {
                     Icon(
                         imageVector = Icons.Outlined.WarningAmber,
@@ -305,13 +409,34 @@ private fun TransactionCard(
                 overflow = TextOverflow.Ellipsis
             )
 
-            tx.balanceAfter?.let { bal ->
-                Spacer(modifier = Modifier.height(4.dp))
+            if (tx.note.isNotBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Số dư: ${formatVnd(bal)}",
+                    text = "Ghi chú: ${tx.note}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = formatTxTime(tx.transactionTime),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                tx.balanceAfter?.let { bal ->
+                    Text(
+                        text = "Số dư: ${formatVnd(bal)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }

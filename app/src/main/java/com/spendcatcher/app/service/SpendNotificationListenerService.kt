@@ -13,6 +13,8 @@ import com.spendcatcher.app.SpendCatcherApp
 import com.spendcatcher.app.data.db.RawNotificationEntity
 import com.spendcatcher.app.data.db.TransactionEntity
 import com.spendcatcher.app.data.db.TransactionStatus
+import com.spendcatcher.app.notify.TxNotificationHelper
+import com.spendcatcher.app.parser.CategorySuggester
 import com.spendcatcher.app.parser.ParseResult
 import com.spendcatcher.app.parser.ParserUtils
 import com.spendcatcher.app.parser.RawNotificationInput
@@ -100,20 +102,28 @@ class SpendNotificationListenerService : NotificationListenerService() {
                         transactionTimeMs = tx.transactionTime,
                         description = tx.description
                     )
-                    app.database.transactionDao().insertIgnore(
-                        TransactionEntity(
-                            dedupHash = hash,
-                            source = tx.source,
-                            packageName = pkg,
-                            type = tx.type,
-                            amount = tx.amount,
-                            balanceAfter = tx.balanceAfter,
-                            description = tx.description,
-                            rawContent = tx.rawContent,
-                            status = TransactionStatus.PENDING_CATEGORY,
-                            transactionTime = tx.transactionTime
-                        )
+                    val entity = TransactionEntity(
+                        dedupHash = hash,
+                        source = tx.source,
+                        packageName = pkg,
+                        type = tx.type,
+                        amount = tx.amount,
+                        balanceAfter = tx.balanceAfter,
+                        description = tx.description,
+                        rawContent = tx.rawContent,
+                        status = TransactionStatus.PENDING_CATEGORY,
+                        transactionTime = tx.transactionTime
                     )
+                    val insertedRowId = app.database.transactionDao().insertIgnore(entity)
+                    if (insertedRowId != -1L) {
+                        val history = app.database.transactionDao().getRecentCategorized()
+                        val suggestion = CategorySuggester.suggest(tx.description, history)
+                        TxNotificationHelper.showNewTransactionAlert(
+                            context = applicationContext,
+                            tx = entity,
+                            suggestedCategory = suggestion
+                        )
+                    }
                 }
                 is ParseResult.Unparsed -> {
                     val rawCombined = buildString {

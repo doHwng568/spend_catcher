@@ -9,6 +9,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -31,6 +33,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.spendcatcher.app.SpendCatcherApp
+import com.spendcatcher.app.data.db.TransactionStatus
+import com.spendcatcher.app.data.prefs.CategoryStore
 import com.spendcatcher.app.data.prefs.PackageFilterStore
 import com.spendcatcher.app.service.SpendNotificationListenerService
 import com.spendcatcher.app.ui.theme.SpendCatcherTheme
@@ -65,8 +69,14 @@ private fun SpendCatcherRoot() {
         .collectAsStateWithLifecycle(initialValue = PackageFilterStore.DEFAULT_PACKAGES)
     val logAllApps by app.packageFilterStore.logAllApps
         .collectAsStateWithLifecycle(initialValue = false)
+    val categories by app.categoryStore.categories
+        .collectAsStateWithLifecycle(initialValue = CategoryStore.DEFAULT_CATEGORIES)
     val serviceConnected by SpendNotificationListenerService.isConnected
         .collectAsStateWithLifecycle()
+
+    val pendingCount = remember(transactions) {
+        transactions.count { it.status == TransactionStatus.PENDING_CATEGORY }
+    }
 
     var permissionGranted by remember {
         mutableStateOf(SpendNotificationListenerService.isPermissionGranted(context))
@@ -93,7 +103,7 @@ private fun SpendCatcherRoot() {
                         when (currentTab) {
                             0 -> "SpendCatcher • Giao dịch"
                             1 -> "Nhật ký thông báo thô"
-                            else -> "Cài đặt nguồn thông báo"
+                            else -> "Cài đặt"
                         }
                     )
                 }
@@ -104,7 +114,17 @@ private fun SpendCatcherRoot() {
                 NavigationBarItem(
                     selected = currentTab == 0,
                     onClick = { currentTab = 0 },
-                    icon = { Icon(Icons.Outlined.AccountBalanceWallet, contentDescription = null) },
+                    icon = {
+                        BadgedBox(
+                            badge = {
+                                if (pendingCount > 0) {
+                                    Badge { Text("$pendingCount") }
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Outlined.AccountBalanceWallet, contentDescription = null)
+                        }
+                    },
                     label = { Text("Giao dịch") }
                 )
                 NavigationBarItem(
@@ -117,7 +137,7 @@ private fun SpendCatcherRoot() {
                     selected = currentTab == 2,
                     onClick = { currentTab = 2 },
                     icon = { Icon(Icons.Outlined.Tune, contentDescription = null) },
-                    label = { Text("Cài đặt nguồn") }
+                    label = { Text("Cài đặt") }
                 )
             }
         }
@@ -146,6 +166,7 @@ private fun SpendCatcherRoot() {
             2 -> PackageSettingsScreen(
                 trackedPackages = trackedPackages,
                 logAllApps = logAllApps,
+                categories = categories,
                 onToggleLogAll = { enabled ->
                     scope.launch { app.packageFilterStore.setLogAllApps(enabled) }
                 },
@@ -157,6 +178,15 @@ private fun SpendCatcherRoot() {
                 },
                 onResetDefaults = {
                     scope.launch { app.packageFilterStore.resetDefaults() }
+                },
+                onAddCategory = { cat ->
+                    scope.launch { app.categoryStore.addCategory(cat) }
+                },
+                onRemoveCategory = { cat ->
+                    scope.launch { app.categoryStore.removeCategory(cat) }
+                },
+                onResetCategories = {
+                    scope.launch { app.categoryStore.resetDefaults() }
                 },
                 modifier = Modifier.padding(innerPadding)
             )
