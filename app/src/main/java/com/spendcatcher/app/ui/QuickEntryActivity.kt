@@ -55,6 +55,7 @@ import com.spendcatcher.app.data.prefs.CategoryStore
 import com.spendcatcher.app.notify.TxNotificationHelper
 import com.spendcatcher.app.parser.CategorySuggester
 import com.spendcatcher.app.parser.TransactionType
+import com.spendcatcher.app.sync.SyncScheduler
 import com.spendcatcher.app.ui.theme.SpendCatcherTheme
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -291,6 +292,7 @@ private fun QuickEntryScreen(
                                 status = TransactionStatus.CATEGORIZED
                             )
                             TxNotificationHelper.cancelTransactionAlert(context, tx.id)
+                            SyncScheduler.enqueueSync(context, replaceExisting = true)
                             Toast.makeText(context, "Đã lưu: $chosen", Toast.LENGTH_SHORT).show()
                             onDone()
                         }

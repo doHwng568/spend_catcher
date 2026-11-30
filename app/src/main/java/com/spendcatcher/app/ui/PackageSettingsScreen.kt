@@ -1,9 +1,10 @@
 package com.spendcatcher.app.ui
 
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +18,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
@@ -33,12 +36,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.spendcatcher.app.data.prefs.PackageFilterStore
+import com.spendcatcher.app.data.prefs.SyncConfig
+import com.spendcatcher.app.sync.SheetSyncClient
+import com.spendcatcher.app.sync.SyncCallResult
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -46,6 +58,9 @@ fun PackageSettingsScreen(
     trackedPackages: Set<String>,
     logAllApps: Boolean,
     categories: List<String>,
+    syncConfig: SyncConfig,
+    onSaveSyncConfig: (String, String) -> Unit,
+    onSyncNow: () -> Unit,
     onToggleLogAll: (Boolean) -> Unit,
     onTogglePackage: (String, Boolean) -> Unit,
     onAddCustomPackage: (String) -> Unit,
@@ -55,6 +70,16 @@ fun PackageSettingsScreen(
     onResetCategories: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var urlInput by remember(syncConfig.webAppUrl) { mutableStateOf(syncConfig.webAppUrl) }
+    var tokenInput by remember(syncConfig.secretToken) { mutableStateOf(syncConfig.secretToken) }
+    var showToken by remember { mutableStateOf(false) }
+    var isTesting by remember { mutableStateOf(false) }
+    var testResultText by remember { mutableStateOf<String?>(null) }
+    var testResultOk by remember { mutableStateOf(false) }
+
     var customInput by remember { mutableStateOf("") }
     var categoryInput by remember { mutableStateOf("") }
     val presetSet = remember { PackageFilterStore.PRESET_APPS.map { it.packageName }.toSet() }
@@ -69,6 +94,107 @@ fun PackageSettingsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Đồng bộ Google Sheet",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    OutlinedTextField(
+                        value = urlInput,
+                        onValueChange = { urlInput = it },
+                        label = { Text("Web App URL (Apps Script)") },
+                        placeholder = { Text("https://script.google.com/macros/s/.../exec") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = tokenInput,
+                        onValueChange = { tokenInput = it },
+                        label = { Text("Secret Token") },
+                        singleLine = true,
+                        visualTransformation = if (showToken) {
+                            VisualTransformation.None
+                        } else {
+                            PasswordVisualTransformation()
+                        },
+                        trailingIcon = {
+                            IconButton(onClick = { showToken = !showToken }) {
+                                Icon(
+                                    imageVector = if (showToken) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                    contentDescription = "Hiện/ẩn token"
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                onSaveSyncConfig(urlInput, tokenInput)
+                                Toast.makeText(context, "Đã lưu cấu hình đồng bộ", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Lưu cấu hình")
+                        }
+                        OutlinedButton(
+                            enabled = !isTesting && urlInput.isNotBlank() && tokenInput.isNotBlank(),
+                            onClick = {
+                                isTesting = true
+                                testResultText = null
+                                scope.launch {
+                                    onSaveSyncConfig(urlInput, tokenInput)
+                                    val res = SheetSyncClient.sendTestRow(urlInput.trim(), tokenInput.trim())
+                                    when (res) {
+                                        is SyncCallResult.Success -> {
+                                            testResultOk = true
+                                            testResultText = "Gửi thử thành công! Kiểm tra tab GiaoDich trên Google Sheet."
+                                        }
+                                        is SyncCallResult.Failure -> {
+                                            testResultOk = false
+                                            testResultText = "Lỗi: ${res.error}"
+                                        }
+                                    }
+                                    isTesting = false
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isTesting) "Đang gửi..." else "Gửi thử 1 dòng")
+                        }
+                    }
+                    if (syncConfig.isConfigured) {
+                        OutlinedButton(
+                            onClick = {
+                                onSyncNow()
+                                Toast.makeText(context, "Đang đồng bộ nền lên Google Sheet...", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Đồng bộ ngay các giao dịch chờ")
+                        }
+                    }
+                    testResultText?.let { msg ->
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (testResultOk) Color(0xFF047857) else Color(0xFFDC2626)
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
             Card(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier

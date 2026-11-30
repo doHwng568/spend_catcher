@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.spendcatcher.app.data.db.SyncStatus
 import com.spendcatcher.app.data.db.TransactionEntity
 import com.spendcatcher.app.data.db.TransactionStatus
 import com.spendcatcher.app.notify.TxNotificationHelper
@@ -425,10 +426,16 @@ private fun TransactionCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
+                val syncLabel = when {
+                    isUnparsed -> ""
+                    tx.syncStatus == SyncStatus.SYNCED -> " • Đã lên Sheet"
+                    tx.syncStatus == SyncStatus.FAILED -> " • Lỗi đồng bộ"
+                    else -> " • Chờ đồng bộ"
+                }
                 Text(
-                    text = formatTxTime(tx.transactionTime),
+                    text = "${formatTxTime(tx.transactionTime)}$syncLabel",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (tx.syncStatus == SyncStatus.FAILED) Color(0xFFDC2626) else MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 tx.balanceAfter?.let { bal ->
                     Text(

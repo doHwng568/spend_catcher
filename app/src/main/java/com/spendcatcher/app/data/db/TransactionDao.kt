@@ -22,7 +22,8 @@ interface TransactionDao {
         UPDATE transactions
         SET category = :category,
             note = :note,
-            status = :status
+            status = :status,
+            syncStatus = 'PENDING'
         WHERE id = :id
         """
     )
@@ -32,6 +33,12 @@ interface TransactionDao {
         note: String,
         status: TransactionStatus = TransactionStatus.CATEGORIZED
     )
+
+    @Query("SELECT * FROM transactions WHERE status != 'UNPARSED' AND syncStatus != 'SYNCED' ORDER BY transactionTime ASC")
+    suspend fun getPendingOrFailedSync(): List<TransactionEntity>
+
+    @Query("UPDATE transactions SET syncStatus = :syncStatus WHERE id = :id")
+    suspend fun updateSyncStatus(id: String, syncStatus: SyncStatus)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnore(transaction: TransactionEntity): Long

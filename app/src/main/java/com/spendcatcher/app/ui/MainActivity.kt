@@ -37,6 +37,7 @@ import com.spendcatcher.app.data.db.TransactionStatus
 import com.spendcatcher.app.data.prefs.CategoryStore
 import com.spendcatcher.app.data.prefs.PackageFilterStore
 import com.spendcatcher.app.service.SpendNotificationListenerService
+import com.spendcatcher.app.sync.SyncScheduler
 import com.spendcatcher.app.ui.theme.SpendCatcherTheme
 import kotlinx.coroutines.launch
 
@@ -71,6 +72,8 @@ private fun SpendCatcherRoot() {
         .collectAsStateWithLifecycle(initialValue = false)
     val categories by app.categoryStore.categories
         .collectAsStateWithLifecycle(initialValue = CategoryStore.DEFAULT_CATEGORIES)
+    val syncConfig by app.syncConfigStore.configFlow
+        .collectAsStateWithLifecycle()
     val serviceConnected by SpendNotificationListenerService.isConnected
         .collectAsStateWithLifecycle()
 
@@ -167,6 +170,13 @@ private fun SpendCatcherRoot() {
                 trackedPackages = trackedPackages,
                 logAllApps = logAllApps,
                 categories = categories,
+                syncConfig = syncConfig,
+                onSaveSyncConfig = { url, token ->
+                    app.syncConfigStore.saveConfig(url, token)
+                },
+                onSyncNow = {
+                    SyncScheduler.enqueueSync(context, replaceExisting = true)
+                },
                 onToggleLogAll = { enabled ->
                     scope.launch { app.packageFilterStore.setLogAllApps(enabled) }
                 },

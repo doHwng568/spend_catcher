@@ -19,6 +19,7 @@ import com.spendcatcher.app.parser.ParseResult
 import com.spendcatcher.app.parser.ParserUtils
 import com.spendcatcher.app.parser.RawNotificationInput
 import com.spendcatcher.app.parser.TransactionType
+import com.spendcatcher.app.sync.SyncScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -123,6 +124,7 @@ class SpendNotificationListenerService : NotificationListenerService() {
                             tx = entity,
                             suggestedCategory = suggestion
                         )
+                        SyncScheduler.enqueueSync(applicationContext)
                     }
                 }
                 is ParseResult.Unparsed -> {
