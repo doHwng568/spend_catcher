@@ -40,6 +40,8 @@ import com.spendcatcher.app.data.prefs.CategoryStore
 import com.spendcatcher.app.data.prefs.PackageFilterStore
 import com.spendcatcher.app.notify.TxNotificationHelper
 import com.spendcatcher.app.service.SpendNotificationListenerService
+import com.spendcatcher.app.sync.BankRulesSyncClient
+import com.spendcatcher.app.sync.RulesFetchResult
 import com.spendcatcher.app.sync.SyncScheduler
 import com.spendcatcher.app.ui.theme.SpendCatcherTheme
 import kotlinx.coroutines.launch
@@ -81,6 +83,10 @@ private fun SpendCatcherRoot() {
         .collectAsStateWithLifecycle(initialValue = CategoryStore.DEFAULT_CATEGORIES)
     val syncConfig by app.syncConfigStore.configFlow
         .collectAsStateWithLifecycle()
+    val bankRules by app.bankRulesStore.rulesFlow
+        .collectAsStateWithLifecycle(initialValue = app.bankRulesStore.bundledConfig)
+    val rulesLastUpdatedAt by app.bankRulesStore.lastUpdatedAtFlow
+        .collectAsStateWithLifecycle(initialValue = 0L)
     val serviceConnected by SpendNotificationListenerService.isConnected
         .collectAsStateWithLifecycle()
 
@@ -195,6 +201,9 @@ private fun SpendCatcherRoot() {
                 onDeleteOne = { id ->
                     scope.launch { app.database.transactionDao().deleteById(id) }
                 },
+                onDeleteAll = {
+                    scope.launch { app.database.transactionDao().deleteAll() }
+                },
                 modifier = Modifier.padding(innerPadding)
             )
             1 -> StatsScreen(
@@ -218,6 +227,19 @@ private fun SpendCatcherRoot() {
                 logAllApps = logAllApps,
                 categories = categories,
                 syncConfig = syncConfig,
+                bankRules = bankRules,
+                rulesLastUpdatedAt = rulesLastUpdatedAt,
+                onRefreshBankRules = {
+                    when (val res = BankRulesSyncClient.fetchLatest()) {
+                        is RulesFetchResult.Success -> {
+                            val saved = app.bankRulesStore.saveRemoteRules(res.rawJson)
+                            app.parserRegistry.updateRules(saved.banks)
+                            app.packageFilterStore.registerNewRemotePackages(saved.allPackages)
+                            "Đã cập nhật ${saved.banks.size} ngân hàng (v${saved.version})"
+                        }
+                        is RulesFetchResult.Failure -> "Không tải được: ${res.error}"
+                    }
+                },
                 onOpenOnboarding = { forceOnboarding = true },
                 onSaveSyncConfig = { url, token ->
                     app.syncConfigStore.saveConfig(url, token)
@@ -245,6 +267,12 @@ private fun SpendCatcherRoot() {
                 },
                 onResetCategories = {
                     scope.launch { app.categoryStore.resetDefaults() }
+                },
+                onClearAllTestData = {
+                    scope.launch {
+                        app.database.transactionDao().deleteAll()
+                        app.database.rawNotificationDao().deleteAll()
+                    }
                 },
                 modifier = Modifier.padding(innerPadding)
             )

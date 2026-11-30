@@ -29,6 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -38,6 +39,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -55,6 +57,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.spendcatcher.app.BuildConfig
 import com.spendcatcher.app.data.db.SyncStatus
 import com.spendcatcher.app.data.db.TransactionEntity
 import com.spendcatcher.app.data.db.TransactionStatus
@@ -66,13 +69,11 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class TxFilter(val label: String) {
-    ALL("Tất cả"),
-    PENDING("Chờ phân loại"),
-    TPBANK("TPBank"),
-    TECHCOMBANK("Techcombank"),
-    MOMO("MoMo"),
-    UNPARSED("Chưa parse")
+private sealed interface TxFilterKey {
+    data object All : TxFilterKey
+    data object Pending : TxFilterKey
+    data class Source(val name: String) : TxFilterKey
+    data object Unparsed : TxFilterKey
 }
 
 @Composable
@@ -81,11 +82,13 @@ fun TransactionsScreen(
     permissionGranted: Boolean,
     serviceConnected: Boolean,
     onDeleteOne: (String) -> Unit,
+    onDeleteAll: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var selectedFilter by remember { mutableStateOf(TxFilter.ALL) }
+    var selectedFilter by remember { mutableStateOf<TxFilterKey>(TxFilterKey.All) }
     var unparsedDetail by remember { mutableStateOf<TransactionEntity?>(null) }
+    var confirmClearAll by remember { mutableStateOf(false) }
     var postNotiGranted by remember {
         mutableStateOf(TxNotificationHelper.hasPostNotificationPermission(context))
     }
@@ -100,15 +103,19 @@ fun TransactionsScreen(
         transactions.filter { it.status == TransactionStatus.PENDING_CATEGORY }
     }
 
+    val availableSources = remember(transactions) {
+        val base = listOf("TPBank", "Techcombank", "MoMo")
+        val extras = transactions.map { it.source }.distinct().filter { it !in base }.sorted()
+        base + extras
+    }
+
     val filtered = remember(transactions, selectedFilter) {
         transactions.filter { tx ->
-            when (selectedFilter) {
-                TxFilter.ALL -> true
-                TxFilter.PENDING -> tx.status == TransactionStatus.PENDING_CATEGORY
-                TxFilter.TPBANK -> tx.source == "TPBank"
-                TxFilter.TECHCOMBANK -> tx.source == "Techcombank"
-                TxFilter.MOMO -> tx.source == "MoMo"
-                TxFilter.UNPARSED -> tx.status == TransactionStatus.UNPARSED
+            when (val f = selectedFilter) {
+                TxFilterKey.All -> true
+                TxFilterKey.Pending -> tx.status == TransactionStatus.PENDING_CATEGORY
+                is TxFilterKey.Source -> tx.source == f.name
+                TxFilterKey.Unparsed -> tx.status == TransactionStatus.UNPARSED
             }
         }
     }
@@ -218,12 +225,12 @@ fun TransactionsScreen(
             }
         }
 
-        if (pendingList.isNotEmpty() && selectedFilter != TxFilter.PENDING) {
+        if (pendingList.isNotEmpty() && selectedFilter != TxFilterKey.Pending) {
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .clickable { selectedFilter = TxFilter.PENDING },
+                    .clickable { selectedFilter = TxFilterKey.Pending },
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer
                 )
@@ -257,21 +264,51 @@ fun TransactionsScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            TxFilter.entries.forEach { filter ->
-                val label = if (filter == TxFilter.PENDING && pendingList.isNotEmpty()) {
-                    "${filter.label} (${pendingList.size})"
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = selectedFilter == TxFilterKey.All,
+                    onClick = { selectedFilter = TxFilterKey.All },
+                    label = { Text("Tất cả") }
+                )
+                val pendingLabel = if (pendingList.isNotEmpty()) {
+                    "Chờ phân loại (${pendingList.size})"
                 } else {
-                    filter.label
+                    "Chờ phân loại"
                 }
                 FilterChip(
-                    selected = selectedFilter == filter,
-                    onClick = { selectedFilter = filter },
-                    label = { Text(label) }
+                    selected = selectedFilter == TxFilterKey.Pending,
+                    onClick = { selectedFilter = TxFilterKey.Pending },
+                    label = { Text(pendingLabel) }
                 )
+                availableSources.forEach { src ->
+                    val key = TxFilterKey.Source(src)
+                    FilterChip(
+                        selected = selectedFilter == key,
+                        onClick = { selectedFilter = key },
+                        label = { Text(src) }
+                    )
+                }
+                FilterChip(
+                    selected = selectedFilter == TxFilterKey.Unparsed,
+                    onClick = { selectedFilter = TxFilterKey.Unparsed },
+                    label = { Text("Chưa parse") }
+                )
+            }
+            if (BuildConfig.DEBUG && transactions.isNotEmpty()) {
+                IconButton(onClick = { confirmClearAll = true }) {
+                    Icon(
+                        imageVector = Icons.Outlined.DeleteSweep,
+                        contentDescription = "Xóa tất cả giao dịch"
+                    )
+                }
             }
         }
 
@@ -291,7 +328,7 @@ fun TransactionsScreen(
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = if (selectedFilter == TxFilter.PENDING) {
+                    text = if (selectedFilter == TxFilterKey.Pending) {
                         "Không có giao dịch chờ phân loại"
                     } else {
                         "Chưa có giao dịch nào"
@@ -346,12 +383,17 @@ fun TransactionsScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
+                    val sample = buildString {
+                        appendLine("App: ${tx.source} (${tx.packageName})")
+                        appendLine("Time: ${formatTxTime(tx.transactionTime)}")
+                        append(tx.rawContent)
+                    }
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("SpendCatcher Tx", tx.rawContent))
-                    Toast.makeText(context, "Đã copy nội dung", Toast.LENGTH_SHORT).show()
+                    clipboard.setPrimaryClip(ClipData.newPlainText("SpendCatcher Tx", sample))
+                    Toast.makeText(context, "Đã copy mẫu (đã che STK)", Toast.LENGTH_SHORT).show()
                     unparsedDetail = null
                 }) {
-                    Text("Copy")
+                    Text("Copy mẫu gửi admin")
                 }
             },
             dismissButton = {
@@ -360,6 +402,27 @@ fun TransactionsScreen(
                     unparsedDetail = null
                 }) {
                     Text("Xóa")
+                }
+            }
+        )
+    }
+
+    if (confirmClearAll) {
+        AlertDialog(
+            onDismissRequest = { confirmClearAll = false },
+            title = { Text("Xóa toàn bộ giao dịch?") },
+            text = { Text("Thao tác này sẽ xóa sạch các giao dịch đã lưu trên app (dữ liệu trên Google Sheet vẫn giữ nguyên).") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteAll()
+                    confirmClearAll = false
+                }) {
+                    Text("Xóa hết")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearAll = false }) {
+                    Text("Hủy")
                 }
             }
         )

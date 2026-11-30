@@ -20,7 +20,9 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -46,11 +48,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.spendcatcher.app.BuildConfig
 import com.spendcatcher.app.data.prefs.PackageFilterStore
+import com.spendcatcher.app.data.prefs.PresetBankApp
 import com.spendcatcher.app.data.prefs.SyncConfig
+import com.spendcatcher.app.parser.BankRulesConfig
+import com.spendcatcher.app.sync.BankRulesSyncClient
+import com.spendcatcher.app.sync.RulesFetchResult
 import com.spendcatcher.app.sync.SheetSyncClient
 import com.spendcatcher.app.sync.SyncCallResult
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -59,6 +69,9 @@ fun PackageSettingsScreen(
     logAllApps: Boolean,
     categories: List<String>,
     syncConfig: SyncConfig,
+    bankRules: BankRulesConfig,
+    rulesLastUpdatedAt: Long,
+    onRefreshBankRules: suspend () -> String,
     onOpenOnboarding: () -> Unit,
     onSaveSyncConfig: (String, String) -> Unit,
     onSyncNow: () -> Unit,
@@ -69,10 +82,12 @@ fun PackageSettingsScreen(
     onAddCategory: (String) -> Unit,
     onRemoveCategory: (String) -> Unit,
     onResetCategories: () -> Unit,
+    onClearAllTestData: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var confirmClearTestData by remember { mutableStateOf(false) }
 
     var urlInput by remember(syncConfig.webAppUrl) { mutableStateOf(syncConfig.webAppUrl) }
     var tokenInput by remember(syncConfig.secretToken) { mutableStateOf(syncConfig.secretToken) }
@@ -80,11 +95,21 @@ fun PackageSettingsScreen(
     var isTesting by remember { mutableStateOf(false) }
     var testResultText by remember { mutableStateOf<String?>(null) }
     var testResultOk by remember { mutableStateOf(false) }
+    var isUpdatingRules by remember { mutableStateOf(false) }
 
     var customInput by remember { mutableStateOf("") }
     var categoryInput by remember { mutableStateOf("") }
-    val presetSet = remember { PackageFilterStore.PRESET_APPS.map { it.packageName }.toSet() }
-    val customPackages = remember(trackedPackages) {
+
+    val dynamicPresetApps = remember(bankRules) {
+        val fromRules = bankRules.banks.flatMap { rule ->
+            rule.packages.map { pkg -> PresetBankApp(rule.appLabel, pkg) }
+        }
+        fromRules.ifEmpty { PackageFilterStore.PRESET_APPS }
+    }
+    val presetSet = remember(dynamicPresetApps) {
+        dynamicPresetApps.map { it.packageName }.toSet()
+    }
+    val customPackages = remember(trackedPackages, presetSet) {
         trackedPackages.filter { it !in presetSet }.sorted()
     }
 
@@ -233,14 +258,46 @@ fun PackageSettingsScreen(
         }
 
         item {
-            Text(
-                text = "App ngân hàng / ví mặc định",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Ngân hàng / ví được hỗ trợ (${bankRules.banks.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    val updatedLabel = if (rulesLastUpdatedAt > 0L) {
+                        val sdf = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
+                        "Rule v${bankRules.version} • Cập nhật ${sdf.format(Date(rulesLastUpdatedAt))}"
+                    } else {
+                        "Rule mặc định v${bankRules.version}"
+                    }
+                    Text(
+                        text = updatedLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                TextButton(
+                    enabled = !isUpdatingRules,
+                    onClick = {
+                        isUpdatingRules = true
+                        scope.launch {
+                            val msg = onRefreshBankRules()
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            isUpdatingRules = false
+                        }
+                    }
+                ) {
+                    Text(if (isUpdatingRules) "Đang tải..." else "Cập nhật")
+                }
+            }
         }
 
-        items(PackageFilterStore.PRESET_APPS, key = { it.packageName }) { preset ->
+        items(dynamicPresetApps, key = { it.packageName }) { preset ->
             Card(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
@@ -401,5 +458,44 @@ fun PackageSettingsScreen(
                 }
             }
         }
+
+        if (BuildConfig.DEBUG) {
+            item {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                Button(
+                    onClick = { confirmClearTestData = true },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Dọn dữ liệu test (Xóa hết giao dịch & log)")
+                }
+            }
+        }
+    }
+
+    if (confirmClearTestData) {
+        AlertDialog(
+            onDismissRequest = { confirmClearTestData = false },
+            title = { Text("Dọn sạch dữ liệu test?") },
+            text = {
+                Text("Toàn bộ giao dịch và nhật ký thông báo thô trên app sẽ bị xóa. Cấu hình Google Sheet và danh mục vẫn được giữ lại.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onClearAllTestData()
+                    confirmClearTestData = false
+                    Toast.makeText(context, "Đã dọn sạch dữ liệu test", Toast.LENGTH_SHORT).show()
+                }) {
+                    Text("Xóa sạch")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearTestData = false }) {
+                    Text("Hủy")
+                }
+            }
+        )
     }
 }

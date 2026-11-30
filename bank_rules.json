@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "banks": [
+    {
+      "id": "tpbank",
+      "sourceName": "TPBank",
+      "appLabel": "TPBank Mobile",
+      "packages": ["com.tpb.mb.gprsandroid"],
+      "ignoreIfTitleContains": ["Giao dịch thành công"],
+      "signedAmountPattern": "PS:\\s*([+-])\\s*([\\d.,]+)\\s*VND",
+      "unsignedAmountPattern": "",
+      "balancePattern": "SD:\\s*([\\d.,]+)\\s*VND",
+      "descPattern": "ND:\\s*(.+)",
+      "ignoreDescLinePrefixes": [],
+      "timePattern": "\\(TPBank\\):\\s*(\\d{2}/\\d{2}/\\d{2};\\d{2}:\\d{2})",
+      "timeFormat": "dd/MM/yy;HH:mm",
+      "incomeKeywords": [],
+      "expenseKeywords": []
+    },
+    {
+      "id": "techcombank",
+      "sourceName": "Techcombank",
+      "appLabel": "Techcombank Mobile",
+      "packages": ["vn.com.techcombank.bb.app", "com.techcombank.fastmobile"],
+      "ignoreIfTitleContains": [],
+      "signedAmountPattern": "([+-])\\s*(?:VND\\s*)?([\\d.,]+)(?:\\s*VND)?",
+      "unsignedAmountPattern": "",
+      "balancePattern": "Balance:\\s*(?:VND\\s*)?([\\d.,]+)",
+      "descPattern": "",
+      "ignoreDescLinePrefixes": ["Account:", "Balance:"],
+      "timePattern": "",
+      "timeFormat": "",
+      "incomeKeywords": [],
+      "expenseKeywords": []
+    },
+    {
+      "id": "momo",
+      "sourceName": "MoMo",
+      "appLabel": "MoMo",
+      "packages": ["com.mservice.momotransfer"],
+      "ignoreIfTitleContains": [],
+      "signedAmountPattern": "",
+      "unsignedAmountPattern": "([+-]?\\s*[\\d.,]+)\\s*(?:đ|vnđ|vnd)(?![\\p{L}\\d])",
+      "balancePattern": "Số dư(?:\\s*ví)?:\\s*([\\d.,]+)\\s*(?:đ|vnđ|vnd)?(?![\\p{L}\\d])",
+      "descPattern": "",
+      "ignoreDescLinePrefixes": [],
+      "timePattern": "",
+      "timeFormat": "",
+      "incomeKeywords": ["nhận tiền", "bạn đã nhận", "nhận được", "nạp tiền", "hoàn tiền", "cộng tiền"],
+      "expenseKeywords": ["thanh toán", "chuyển tiền", "bạn đã chuyển", "bạn đã thanh toán", "trừ tiền", "rút tiền", "đã trả"]
+    }
+  ]
+}

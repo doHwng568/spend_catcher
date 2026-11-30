@@ -36,6 +36,7 @@ class PackageFilterStore(private val context: Context) {
         val DEFAULT_PACKAGES: Set<String> = PRESET_APPS.map { it.packageName }.toSet()
 
         private val KEY_TRACKED_PACKAGES = stringSetPreferencesKey("tracked_packages")
+        private val KEY_KNOWN_REMOTE_PACKAGES = stringSetPreferencesKey("known_remote_packages")
         private val KEY_LOG_ALL_APPS = booleanPreferencesKey("log_all_apps")
     }
 
@@ -79,6 +80,30 @@ class PackageFilterStore(private val context: Context) {
         context.filterDataStore.edit { prefs ->
             prefs[KEY_TRACKED_PACKAGES] = DEFAULT_PACKAGES
             prefs[KEY_LOG_ALL_APPS] = false
+        }
+    }
+
+    /**
+     * Tự động bật theo dõi các package ngân hàng mới được bổ sung từ file bank_rules.json từ xa
+     * (chỉ tự bật lần đầu khi phát hiện package mới để tôn trọng lựa chọn tắt của người dùng).
+     */
+    suspend fun registerNewRemotePackages(packages: Set<String>) {
+        if (packages.isEmpty()) return
+        context.filterDataStore.edit { prefs ->
+            val known = (prefs[KEY_KNOWN_REMOTE_PACKAGES] ?: DEFAULT_PACKAGES).toMutableSet()
+            val tracked = (prefs[KEY_TRACKED_PACKAGES] ?: DEFAULT_PACKAGES).toMutableSet()
+            var changed = false
+            for (pkg in packages) {
+                if (pkg !in known) {
+                    known.add(pkg)
+                    tracked.add(pkg)
+                    changed = true
+                }
+            }
+            if (changed) {
+                prefs[KEY_KNOWN_REMOTE_PACKAGES] = known
+                prefs[KEY_TRACKED_PACKAGES] = tracked
+            }
         }
     }
 }
