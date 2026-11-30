@@ -1,0 +1,12 @@
+package com.spendcatcher.app
+
+import android.app.Application
+import com.spendcatcher.app.data.db.AppDatabase
+import com.spendcatcher.app.data.prefs.PackageFilterStore
+import com.spendcatcher.app.parser.BankParserRegistry
+
+class SpendCatcherApp : Application() {
+    val database: AppDatabase by lazy { AppDatabase.getInstance(this) }
+    val packageFilterStore: PackageFilterStore by lazy { PackageFilterStore(this) }
+    val parserRegistry: BankParserRegistry by lazy { BankParserRegistry() }
+}
